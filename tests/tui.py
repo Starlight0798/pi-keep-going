@@ -73,7 +73,7 @@ def run(plugins):
         threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
         try:
             tmux("new-session", "-d", "-x", "110", "-y", "36", *cmd)
-            wait(rpc.MODEL)
+            wait(rpc.MODEL, "Keep Going: ON", "/keep-going off")
             submit("/keep-going")
             wait("Keep Going", "This session", "0/5")
             tmux("send-keys", "Enter")

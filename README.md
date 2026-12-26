@@ -32,7 +32,7 @@ Restart Pi after installing or removing. No build, `npm install`, extra API key 
 | `/keep-going lang zh` / `en` / `auto` | Simplified Chinese, English or system locale |
 | `/keep-going mode quiet` / `normal` / `verbose` | Choose notifications (default: normal) |
 
-Enabled by default, language detected automatically. Changes apply to this extension instance and reset on reload. Arguments support completion. Pending messages and natural tool loops take priority.
+Enabled by default, language detected automatically. Changes apply to this extension instance and reset on reload. Arguments support completion. Pending messages and natural tool loops take priority. **The TUI footer always shows Keep Going ON/OFF and the matching `/keep-going off` or `/keep-going on` command.** Use that command to toggle without opening the dashboard; it never interrupts a running main task.
 
 ## Terminal controls
 

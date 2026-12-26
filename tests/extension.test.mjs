@@ -23,7 +23,7 @@ function fixture(raw = verdict(), commands = []) {
   });
   const ctx = {
     hasUI: true, model: { id: "test" }, signal: controller.signal, hasPendingMessages: () => false,
-    ui: { notify: msg => notices.push(msg), setStatus: (_, status) => statuses.push(status) },
+    ui: { notify: msg => notices.push(msg), setStatus: (key, status) => statuses.push([key, status]) },
     modelRegistry: {
       streamSimple(model, data, options) {
         calls.push({ model, data, options, input: JSON.parse(data.messages[0].content) });
@@ -65,7 +65,7 @@ test("one native continuation; preserve drafts, usage and current model, never i
   assert.equal(f.calls[0].options.cacheRetention, undefined);
   assert.equal(f.calls[0].options.headers, undefined);
   assert.equal(f.costs[0].kind, "keep-going");
-  assert.equal(f.statuses.at(-1), undefined);
+  assert.equal(f.statuses.filter(([key]) => key === "keep-going").at(-1)[1], undefined);
 });
 
 for (const label of ["complete", "blocked", "waiting", "need_user", "no_progress", "uncertain"]) {
@@ -251,7 +251,7 @@ test("late verdict ignored after abort, queued work, user override, shutdown or 
     await cancel(f);
     resolve(reply(verdict()));
     assert.equal(await result, undefined);
-    assert.equal(f.statuses.at(-1), undefined);
+    assert.equal(f.statuses.filter(([key]) => key === "keep-going").at(-1)[1], undefined);
   }
 });
 
@@ -264,6 +264,20 @@ test("deadline works even if the provider never returns", async t => {
   deadline.abort();
   assert.equal(await pending, undefined);
   assert.match(f.notices.at(-1), /timed out/);
+});
+
+test("persistent footer indicator mirrors on/off commands, language, and session reload", async () => {
+  const f = fixture();
+  const indicator = () => f.statuses.filter(([key]) => key === "keep-going-toggle").at(-1)?.[1];
+  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  await f.cmd("off");
+  assert.match(indicator(), /自动接续：关闭 · \/keep-going on/);
+  await f.cmd("on");
+  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  await f.cmd("lang zh");
+  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  f.emit("session_start", {});
+  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
 });
 
 test("language switching, status, opt-out and billion-context auxiliary header", async () => {
@@ -307,7 +321,7 @@ test("quiet suppresses progress and success but keeps caps, warnings and statist
   for (const arg of ["lang en", "mode quiet", "limit 1"]) await f.cmd(arg);
   f.notices.length = 0;
   assert.ok((await f.turn()).continue);
-  assert.deepEqual(f.statuses, []);
+  assert.deepEqual(f.statuses.filter(([key]) => key !== "keep-going-toggle"), []);
   assert.deepEqual(f.notices, []);
   await f.turn("Next");
   assert.match(f.notices[0], /Limit reached \(1\/1\).*\/keep-going limit 4/);

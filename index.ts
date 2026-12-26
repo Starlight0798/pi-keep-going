@@ -14,7 +14,7 @@ const usage = "/keep-going [on | off | status | lang zh|en|auto | limit 1-10 | m
 const strings = {
   en: {
     description: "Continue unfinished requests · 自动接续未完成任务",
-    on: "Enabled", off: "Disabled", paused: "Paused", limit: "Limit", checking: "Checking",
+    on: "Enabled", off: "Disabled", paused: "Paused", indicator: (enabled: boolean, conflict: boolean) => `Keep Going: ${conflict ? "PAUSED" : enabled ? "ON" : "OFF"} · /keep-going ${enabled ? "off" : "on"}`, limit: "Limit", checking: "Checking",
     status: "Status", model: "Judge model", current: "Current model", used: "This request",
     language: "Language", auto: "System", zh: "简体中文", en: "English", settings: "Settings",
     mode: "Notifications", quiet: "Quiet", normal: "Normal", verbose: "Verbose", enabled: "Auto-resume",
@@ -33,7 +33,7 @@ const strings = {
   },
   zh: {
     description: "自动接续未完成任务 · Continue unfinished requests",
-    on: "已开启", off: "已关闭", paused: "已让位", limit: "接续上限", checking: "判定中",
+    on: "已开启", off: "已关闭", paused: "已让位", indicator: (enabled: boolean, conflict: boolean) => `自动接续：${conflict ? "已让位" : enabled ? "开启" : "关闭"} · /keep-going ${enabled ? "off" : "on"}`, limit: "接续上限", checking: "判定中",
     status: "状态", model: "判定模型", current: "跟随当前模型", used: "本次请求",
     language: "界面语言", auto: "跟随系统", zh: "简体中文", en: "English", settings: "设置",
     mode: "提示程度", quiet: "安静", normal: "标准", verbose: "详细", enabled: "自动接续",
@@ -328,6 +328,11 @@ export default function keepGoing(pi: ExtensionAPI) {
     const heading = ctx.mode === "tui" ? ctx.ui.theme.style(prefix, { fg: warning ? "warning" : "accent", bold: true }) : prefix;
     ctx.ui.notify(`${heading} · ${message}`, warning ? "warning" : "info");
   };
+  const updateToggleStatus = (ctx: ExtensionContext) => {
+    if (!ctx.hasUI) return;
+    const message = t().indicator(cfg.enabled, conflict);
+    ctx.ui.setStatus(`${name}-toggle`, message);
+  };
   // Pi's transient info notices share the latest text on redraw. Use a
   // transcript-only draft for each decision, never a model-facing message.
   const card = `${name}-notice`;
@@ -383,6 +388,7 @@ export default function keepGoing(pi: ExtensionAPI) {
       (autoGoal.has(c.name) || /[/\\]pi-auto-goal[/\\]/.test(c.sourceInfo.path)));
     relay = pi.getCommands().some(c => c.source === "extension" && c.name === "relay");
     if (conflict) notify(ctx, t().conflict, true);
+    updateToggleStatus(ctx);
   });
   // Relay-menu maps model IDs in a hook that auxiliary calls do not run.
   // Observe only the wire model name after relay-menu; never copy auth or payloads.
@@ -407,9 +413,10 @@ export default function keepGoing(pi: ExtensionAPI) {
 
   const options = ["status", "on", "off", ...locales.map(l => `lang ${l}`), ...modes.map(m => `mode ${m}`),
     ...Array.from({ length: 10 }, (_, i) => `limit ${i + 1}`)];
-  const apply = (next: Config) => {
+  const apply = (next: Config, ctx?: ExtensionContext) => {
     Object.assign(cfg, next);
     if (!cfg.enabled) pending?.abort();
+    if (ctx) updateToggleStatus(ctx);
   };
   pi.registerCommand(name, {
     description: t().description,
@@ -419,7 +426,7 @@ export default function keepGoing(pi: ExtensionAPI) {
       if (!options.includes(arg)) return notify(ctx, `${t().invalid}: ${usage}`, true);
       const rows = () => dashboard(cfg, stats, seen.size, conflict);
       if (arg === "status") {
-        if (ctx.mode === "tui") return panel(ctx, cfg, rows, apply, conflict);
+        if (ctx.mode === "tui") return panel(ctx, cfg, rows, next => apply(next, ctx), conflict);
         return notify(ctx, rows().map(row => row.join("  ")).join("\n"));
       }
       const next = { ...cfg };
@@ -427,7 +434,7 @@ export default function keepGoing(pi: ExtensionAPI) {
       if (arg.startsWith("limit ")) next.limit = Number(arg.slice(6));
       if (arg.startsWith("lang ")) next.lang = arg.slice(5) as Config["lang"];
       if (arg.startsWith("mode ")) next.mode = arg.slice(5) as Config["mode"];
-      apply(next);
+      apply(next, ctx);
       const s = t();
       const state = conflict ? s.conflict : cfg.enabled ? s.on : s.off;
       notify(ctx, `${state} · ${s.limit} ${cfg.limit} · ${s[cfg.mode]} · ${s[cfg.lang]}`);
