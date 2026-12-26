@@ -2,6 +2,7 @@
 
 import argparse
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,7 @@ def run(plugins):
         work = home / "work"
         work.mkdir()
         env = rpc.configure(home, f"http://127.0.0.1:{server.server_port}/v1", plugins, "resume")
+        env["NODE_DISABLE_COMPILE_CACHE"] = "1"  # tmux can exit before Node flushes its cache.
         tools = "write,ask_user_question" if plugins else "write"
         cmd = ["pi", "--no-session", "--no-mcp", "-nc", "--tools", tools,
                "--tui-mode", "regular" if plugins else "fullscreen", "--use-theme", "dark" if plugins else "light",
@@ -45,17 +47,18 @@ def run(plugins):
                                   cwd=work, env=env, check=check, timeout=5,
                                   stdout=subprocess.PIPE, encoding="utf-8").stdout
 
-        def wait(*texts, absent=None):
+        def wait(*texts, absent=None, pattern=None):
             deadline = time.monotonic() + 10
             while True:
                 pane = tmux("capture-pane", "-p")
                 if not events.empty():
                     raise AssertionError(events.get_nowait())
                 screen = " ".join(pane.split())
-                if all(t in screen for t in texts) and (not absent or absent not in screen):
+                if (all(t in screen for t in texts) and (not absent or absent not in screen)
+                        and (not pattern or re.search(pattern, screen))):
                     return
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"wanted {texts}, absent={absent!r}, seen={seen}\n{pane}")
+                    raise TimeoutError(f"wanted {texts}, pattern={pattern!r}, absent={absent!r}, seen={seen}\n{pane}")
                 time.sleep(0.05)
 
         def submit(text):
@@ -82,7 +85,7 @@ def run(plugins):
             close("This session")
 
             submit(rpc.TASK)
-            wait("Checking 1s")
+            wait(pattern=r"Keep Going · Checking [1-9]\d*s\b")
             progress.set()
             # A later summary must not overwrite the original reason.
             wait("Missing result.txt", "File written.", "Auto-resumed", absent="Checking")

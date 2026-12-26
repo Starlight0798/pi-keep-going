@@ -18,10 +18,14 @@ MODEL = "gpt-6.3-astra"
 PLUGINS = ("pi-rtk-optimizer", "@juicesharp/rpiv-ask-user-question", "pi-web-access",
            "pi-open-tui", "billion-context", "pi-relay-menu")
 TASK = "First prepare, then write OK to result.txt. Report when finished."
-VERDICTS = {"continue": "Missing result.txt", "complete": "File written", "waiting": "Need input"}
+ADOPT = "按你的推荐完成吧"
+PROPOSAL = "I recommend preparing the output, then writing OK to result.txt."
+QUESTION = "What local steps do you recommend? Do not execute yet."
+VERDICTS = {"continue": "Missing result.txt", "complete": "File written", "waiting": "Need input", "uncertain": "Scope unclear"}
 # One step per HTTP request. Only verdicts may come from the judge.
 CASES = {
     "resume": ["pause", "continue", "write", "done", "complete"],
+    "adopt": ["proposal", "uncertain", "pause", "continue", "write", "done", "complete"],
     "waiting": ["question", "waiting"],
     "cancel": ["abort"],
     "cancel-judge": ["pause", "abort-judge"],
@@ -89,7 +93,7 @@ def stream(out, step, n):
         if step in VERDICTS:
             text = json.dumps(dict(decision=step, confidence=0.99, reason=VERDICTS[step]))
         else:
-            text = {"pause": f"Preparation step {n} finished. Next I will write the file.",
+            text = {"proposal": PROPOSAL, "pause": f"Preparation step {n} finished. Next I will write the file.",
                     "done": "File written.", "question": "Which content should I write?"}[step]
         item = dict(type="message", id=f"msg_{n}", role="assistant", content=[], status="in_progress")
         part = dict(type="output_text", text="", annotations=[])
@@ -140,7 +144,18 @@ def mock_handler(steps, seen, plugins, events, finished):
                     assert "Automatic reminder" not in json.dumps(body["input"])
                 if judge:
                     assert not body.get("tools"), "judge unexpectedly has tools"
-                    assert TASK in json.dumps(body["input"]), "original request missing"
+                    if steps is CASES["adopt"] and step != "uncertain":
+                        entry = next(m for m in body["input"] if m.get("role") == "user")
+                        snapshot = json.loads(entry["content"][0]["text"])
+                        assert snapshot["request"] == ADOPT, snapshot
+                        assert snapshot["context"] == [{"role": "user", "text": QUESTION},
+                                                       {"role": "assistant", "text": PROPOSAL}], snapshot
+                        if step == "complete":
+                            assert [m["role"] for m in snapshot["progress"]] == ["assistant", "tool"], snapshot
+                            assert snapshot["progress"][-1]["text"] == "write:ok", snapshot
+                    else:
+                        original = QUESTION if steps is CASES["adopt"] else TASK
+                        assert original in json.dumps(body["input"]), "original request missing"
                 if step in ("abort", "abort-judge"):
                     # Abort only once the real provider request is in flight.
                     events.put({"type": "mock_abort"})
@@ -204,6 +219,8 @@ def rpc(proc, case, events, plugins, finished):
                     assert {"rtk", "websearch", "open-tui", "acp", "relay"} <= names, names
                 if case == "limit":
                     send("limit", "prompt", message="/keep-going limit 2")
+                elif case == "adopt":
+                    send("proposal", "prompt", message=QUESTION)
                 else:
                     send("task", "prompt", message=TASK)
             elif key == "limit":
@@ -227,12 +244,16 @@ def rpc(proc, case, events, plugins, finished):
         elif kind == "agent_start":
             starts += 1
         elif kind == "agent_settled":
-            assert starts == 1, f"unexpected agent_start count: {starts}"
+            if case == "adopt" and starts == 1:
+                assert not event["aborted"]
+                send("task", "prompt", message=ADOPT)
+                continue
+            assert starts == (2 if case == "adopt" else 1), f"unexpected agent_start count: {starts}"
             assert not settled and event["aborted"] == case.startswith("cancel"), event
             settled = True
         if settled and not pending and not proc.stdin.closed:
             proc.stdin.close()
-    assert tools == (["write"] if case == "resume" else []), tools
+    assert tools == (["write"] if case in ("resume", "adopt") else []), tools
 
 
 def run(case, plugins):
@@ -273,7 +294,7 @@ def run(case, plugins):
         expected = ["judge" if step in VERDICTS or step.endswith("-judge") else "main" for step in steps]
         assert seen == expected, (expected, seen)
         result = cwd / "result.txt"
-        if case == "resume":
+        if case in ("resume", "adopt"):
             assert result.read_bytes() == b"OK"
         else:
             assert not result.exists()
@@ -286,7 +307,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-plugins", action="store_true")
     args = parser.parse_args()
-    for case in ("resume", "waiting", "cancel", "cancel-judge", "override", "limit"):
+    for case in ("adopt", "resume", "waiting", "cancel", "cancel-judge", "override", "limit"):
         run(case, PLUGINS if args.with_plugins else ())
     if args.with_plugins:
         run("alias", PLUGINS)

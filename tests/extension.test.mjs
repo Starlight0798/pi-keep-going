@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import cases from "./judge-cases.json" with { type: "json" };
 import keepGoing from "../index.ts";
 
 const verdict = (decision = "continue", confidence = 0.9, reason = "Tests remain") => JSON.stringify({ decision, confidence, reason });
@@ -65,7 +66,7 @@ test("one native continuation; preserve drafts, usage and current model, never i
   assert.equal(f.statuses.at(-1), undefined);
 });
 
-for (const label of ["complete", "blocked", "waiting", "need_user", "no_progress"]) {
+for (const label of ["complete", "blocked", "waiting", "need_user", "no_progress", "uncertain"]) {
   test(`no continuation for ${label}`, async () => {
     const f = fixture(verdict(label));
     assert.equal(await f.turn(), undefined);
@@ -73,7 +74,7 @@ for (const label of ["complete", "blocked", "waiting", "need_user", "no_progress
   });
 }
 
-test("uncertain, invalid, truncated and failed checks stop with a warning", async () => {
+test("low confidence, invalid, truncated and failed checks stop with a warning", async () => {
   for (const raw of [verdict("continue", .79), verdict("continue", 1.1), verdict("continue", "1"),
     "not JSON", "null", verdict("maybe"), "{}", () => assistant(verdict(), "length"),
     () => { throw Error("secret"); }]) {
@@ -99,16 +100,85 @@ test("skip abort, failed or truncated replies, pending work, natural tool loops 
   assert.equal(f.calls.length, 0);
 });
 
-test("scope: keep original goal, questionnaire, steering and stages; exclude raw logs and unrelated history", async () => {
+test("scope: order answers, tools, stages and corrections; never send raw logs or reminders", async () => {
   const f = fixture();
   const extra = user("Don't publish", 2);
   f.input(extra, { streamingBehavior: "steer" });
-  await f.turn("Tests remain", [user("unrelated", 0), user("Implement and test"), answer("Only local"),
-    { role: "toolResult", toolName: "bash", content: "sensitive output" }, assistant("Implemented"), extra]);
+  await f.turn("Tests remain", [user("Implement and test"), answer("Only local"),
+    { role: "toolResult", toolName: "bash", content: "sensitive output" }, assistant("Implemented"),
+    { role: "custom", customType: "keep-going", content: "hidden reminder" }, extra]);
   assert.deepEqual(f.calls[0].input, {
-    request: "Implement and test", updates: ["Only local", "Don't publish"], tools: ["bash:ok"],
-    stages: ["Implemented"], reply: "Tests remain",
+    context: [], request: "Implement and test", progress: [
+      { role: "answer", text: "Only local" }, { role: "tool", text: "bash:ok" },
+      { role: "assistant", text: "Implemented" }, { role: "user", text: "Don't publish" },
+    ], reply: "Tests remain",
   });
+});
+
+// Expected decisions are mocked, not predictions. Verify exactly what the judge
+// sees (no label leakage), and how the extension handles each reference label.
+for (const { id, expected, ...data } of cases) {
+  test(`offline ${id}: evidence and routing for ${expected}`, async () => {
+    const f = fixture(verdict(expected));
+    const request = user(data.request, 100);
+    f.input(request);
+    const message = ({ role, text }, i) => role === "user" ? user(text, i + 2) : ({ assistant, answer })[role](text);
+    const result = await f.turn(data.reply, [...data.context.map(message), request, ...data.progress.map(message)]);
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.calls[0].input, data);
+    assert.equal(!!result?.continue, expected === "continue");
+    assert.equal(f.notices.length, Number(expected === "continue"));
+  });
+}
+
+test("bound prior exchanges, preserve prior answers and exclude tool data, thinking and summary text", async () => {
+  const f = fixture();
+  const proposal = assistant("First option" + "x".repeat(5000) + "Second option");
+  proposal.content.push({ type: "thinking", thinking: "private" });
+  await f.turn("A", [user("old", 0), { role: "compactionSummary", summary: "private" },
+    user("Which options?", 2), answer("Local only"), { role: "toolResult", toolName: "read", content: "private" },
+    proposal, user("按你的建议做吧")]);
+  const { context } = f.calls[0].input;
+  assert.equal(context.length, 3);
+  assert.deepEqual(context[1], { role: "answer", text: "Local only" });
+  assert.match(context[2].text, /^First option.*\n\[…omitted…\]\n.*Second option$/);
+  assert.doesNotMatch(JSON.stringify(context), /private|old|read/);
+  assert.ok(JSON.stringify(context).length < 4800);
+});
+
+test("only recent anchored turns; never walk through a cancellation or a lost constraint", async () => {
+  for (const boundary of [user("暂停", 6), answer("User declined to answer questions"),
+      user("x".repeat(4801), 6), user("[acp_delegate completed] note", 6), { role: "branchSummary" }]) {
+    const f = fixture();
+    await f.turn("A", [user("old", 5), boundary, assistant("orphan"), user("按你的建议做吧")]);
+    assert.deepEqual(f.calls[0].input.context, []);
+  }
+  const f = fixture();
+  await f.turn("A", [...[2,3,4,5].flatMap(n => [user(`Q${n}`, n), assistant(`A${n}`)]), user("go ahead")]);
+  assert.deepEqual(f.calls[0].input.context.map(m => m.text), ["Q3", "A3", "Q4", "A4", "Q5", "A5"]);
+});
+
+test("long prior runs keep the user constraint and final proposal ahead of interim stages", async () => {
+  const f = fixture();
+  await f.turn("A", [user("Give local-only recommendations", 5),
+    ...Array.from({ length: 10 }, () => assistant("stage".repeat(200))),
+    assistant("Recommendation: " + "a".repeat(3000)), user("按你的建议做吧")]);
+  const { context } = f.calls[0].input;
+  assert.equal(context[0].text, "Give local-only recommendations");
+  assert.match(context.at(-1).text, /^Recommendation:/);
+  assert.ok(context.reduce((n, m) => n + m.text.length, 0) <= 4800);
+});
+
+test("bound progress without dropping intervening user constraints", async () => {
+  const f = fixture();
+  const steps = Array.from({ length: 28 }, (_, i) => ({ role: "toolResult", toolName: `tool${i}`, isError: i === 4 }));
+  await f.turn("A", [user("Do it"), assistant("early"), user("Don't publish", 2), ...steps,
+    assistant("a"), assistant("b"), answer("Keep private"), assistant("c"), assistant("d")]);
+  const { progress } = f.calls[0].input;
+  assert.equal(progress.length, 30);
+  assert.equal(progress[0].text, "Don't publish");
+  assert.equal(progress[1].text, "tool4:error");
+  assert.deepEqual(progress.slice(-5).map(m => m.text), ["a", "b", "Keep private", "c", "d"]);
 });
 
 test("explicit continue keeps previous constraints; no guessing after compaction", async () => {
@@ -118,14 +188,15 @@ test("explicit continue keeps previous constraints; no guessing after compaction
   await f.turn("Phase two", [next]);
   await f.turn("Phase two", [user("Local only"), assistant("Phase one"), next]);
   assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].input.request, "Local only");
-  assert.deepEqual(f.calls[0].input.updates, ["继续"]);
+  assert.equal(f.calls[0].input.request, "继续");
+  assert.deepEqual(f.calls[0].input.context, [{ role: "user", text: "Local only" }, { role: "assistant", text: "Phase one" }]);
 });
 
 test("declines, missing goal, stop, oversize or image requests are not sent to the judge", async () => {
   const f = fixture();
   for (const messages of [[user("task"), answer("User declined to answer questions")],
     [user("task"), { ...answer("note"), details: { cancelled: true } }], [], [user("停止")],
+    [user("不用做了")], [user("task"), answer("x".repeat(4001))], [user("task"), { role: "compactionSummary" }],
     [user("Stop now")], [user("x".repeat(12001))], [user([{ type: "image" }, { type: "text", text: "what?" }])]]) {
     assert.equal(await f.turn("Paused", messages), undefined);
   }
