@@ -6,9 +6,9 @@
 
 面向 Pi **1.12.0**、Node.js **22.19+**。一个 TypeScript 文件，无额外运行时依赖，支持 TUI 和 RPC，不接管 print / JSON 批处理。
 
-**默认开启。** 每次符合条件的停顿（包括普通问答）最多额外调用一次模型。接续工作也会消耗额度。输入 `/keep-going off` 可关闭判定。
+**默认关闭。** 输入 `/keep-going on` 开启自动接续。开启后，每次符合条件的停顿（包括普通问答）最多额外调用一次模型。接续工作也会消耗额度。
 
-![本地模拟模型的 TUI 测试节选，重新排版：Pi 在汇报准备完成后自动接续一次，写入 result.txt 并停止。](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.4.0/docs/preview.png)
+![本地模拟模型的 TUI 测试节选，重新排版：Pi 在汇报准备完成后自动接续一次，写入 result.txt 并停止。](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.5.0/docs/preview.png)
 
 ## 试用和安装
 
@@ -35,9 +35,9 @@ pi remove npm:@starlight0798/pi-keep-going   # 卸载
 | `/keep-going off` / `/keep-going on` | 暂停 / 开启自动判定。不会中断主任务，紧急停止用 Esc |
 | `/keep-going limit 3` | 每次新请求最多接续 3 次，允许 1–10，默认 5 |
 | `/keep-going lang zh` / `en` / `auto` | 切换简体中文、英语或跟随系统语言 |
-| `/keep-going mode quiet` / `normal` / `verbose` | 安静 / 标准（默认）/ 详细 |
+| `/keep-going mode quiet` / `normal` / `verbose` | 安静 / 标准 / 详细（默认） |
 
-默认开启，语言自动识别；以上更改只作用于当前扩展实例，重新加载后恢复默认值。命令支持补全。已有排队消息或正在运行工具时，不抢下一轮。**TUI 底栏只显示自动接续状态，不显示切换命令。** 可直接输入 `/keep-going off` 暂停，或 `/keep-going on` 恢复，无需打开面板；切换不会中断正在运行的主任务。
+语言自动识别；以上更改只作用于当前扩展实例，重新加载后恢复默认值。命令支持补全。已有排队消息或正在运行工具时，不抢下一轮。**TUI 底栏只显示自动接续状态，不显示切换命令。** 可直接输入 `/keep-going off` 暂停，或 `/keep-going on` 恢复，无需打开面板；切换不会中断正在运行的主任务。
 
 ## 在终端中使用
 
@@ -77,6 +77,6 @@ npm run test:tui -- --with-plugins  # 深色普通模式，加载六个插件
 
 联测从 `~/.pi/agent/npm/node_modules` 加载 `pi-rtk-optimizer` 0.9.0、`@juicesharp/rpiv-ask-user-question` 2.16.0、`pi-web-access` 0.49.0、`pi-open-tui` 0.5.1、`billion-context` 0.0.13441-pr.8386.9de5f90 和 `pi-relay-menu` 0.7.0；互斥测试另加 `pi-auto-goal` 0.7.0。
 
-[32 条中英文判定案例](https://github.com/Starlight0798/pi-keep-going/blob/v0.4.0/tests/judge-cases.json)包含预期标签。`npm run check` 逐条验证发给判定器的内容，并模拟对应判定验证是否接续。标签和编号不会发送给模型。这不是模型准确率测试。
+[32 条中英文判定案例](https://github.com/Starlight0798/pi-keep-going/blob/v0.5.0/tests/judge-cases.json)包含预期标签。`npm run check` 逐条验证发给判定器的内容，并模拟对应判定验证是否接续。标签和编号不会发送给模型。这不是模型准确率测试。
 
 使用临时 HOME、独立工作目录、假凭据和本地 Responses 模拟服务，验证真实 Pi 的跨轮采纳建议、接续写文件、等待、中断主任务及判定、用户插话、次数上限、中转别名和旧插件让位。终端测试使用独立 tmux 验证中英文面板、应用和撤销设置、动态耗时、接续提示、用量及 38 列窄屏。测试不调用付费模型，不代表真实模型判定准确率，也不覆盖所有插件功能、真实后台委派或所有终端和主题。

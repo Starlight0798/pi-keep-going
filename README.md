@@ -6,9 +6,9 @@ Ask Pi to “implement it, add tests and run them.” If it stops at “implemen
 
 Targets Pi **1.12.0**, Node.js **22.19+**. One TypeScript file, no extra runtime dependencies. Works in TUI and RPC; leaves print and JSON batch runs alone.
 
-**Enabled by default.** Each eligible stop, including a normal answer, can cost one extra model call. Resumed work also uses your quota. Use `/keep-going off` to disable checks.
+**Disabled by default.** Use `/keep-going on` to enable automatic continuation. Once enabled, each eligible stop, including a normal answer, can cost one extra model call. Resumed work also uses your quota.
 
-![Pi resumes after preparation, writes result.txt and stops after one continuation. Styled excerpt from a local mock-model TUI test.](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.4.0/docs/preview.png)
+![Pi resumes after preparation, writes result.txt and stops after one continuation. Styled excerpt from a local mock-model TUI test.](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.5.0/docs/preview.png)
 
 ## Try or install
 
@@ -35,9 +35,9 @@ Restart Pi after installing or removing. No build, `npm install`, extra API key 
 | `/keep-going off` / `/keep-going on` | Disable / enable checks. Does not abort the main task; use Esc for that |
 | `/keep-going limit 3` | Up to 3 continuations per new request (1–10, default 5) |
 | `/keep-going lang zh` / `en` / `auto` | Simplified Chinese, English or system locale |
-| `/keep-going mode quiet` / `normal` / `verbose` | Choose notifications (default: normal) |
+| `/keep-going mode quiet` / `normal` / `verbose` | Choose notifications (default: verbose) |
 
-Enabled by default, language detected automatically. Changes apply to this extension instance and reset on reload. Arguments support completion. Pending messages and natural tool loops take priority. **The TUI footer shows only the Keep Going state.** Use `/keep-going off` or `/keep-going on` without opening the dashboard or interrupting the main task.
+Language is detected automatically. Changes apply to this extension instance and reset on reload. Arguments support completion. Pending messages and natural tool loops take priority. **The TUI footer shows only the Keep Going state.** Use `/keep-going off` or `/keep-going on` without opening the dashboard or interrupting the main task.
 
 ## Terminal controls
 
@@ -77,6 +77,6 @@ npm run test:tui -- --with-plugins  # dark theme, regular mode, six plugins
 
 The plugin suite loads `pi-rtk-optimizer` 0.9.0, `@juicesharp/rpiv-ask-user-question` 2.16.0, `pi-web-access` 0.49.0, `pi-open-tui` 0.5.1, `billion-context` 0.0.13441-pr.8386.9de5f90 and `pi-relay-menu` 0.7.0 from `~/.pi/agent/npm/node_modules`. The coexistence case also loads `pi-auto-goal` 0.7.0.
 
-The [32 bilingual judge cases](https://github.com/Starlight0798/pi-keep-going/blob/v0.4.0/tests/judge-cases.json) include reference labels. `npm run check` verifies each outgoing snapshot and simulates its reference verdict to test routing. IDs and labels are not model inputs. This is not a model accuracy test.
+The [32 bilingual judge cases](https://github.com/Starlight0798/pi-keep-going/blob/v0.5.0/tests/judge-cases.json) include reference labels. `npm run check` verifies each outgoing snapshot and simulates its reference verdict to test routing. IDs and labels are not model inputs. This is not a model accuracy test.
 
 Tests use temporary homes and workspaces, fake credentials and a local Responses server with real Pi RPC. They exercise accepting a previous proposal, resuming into a file write, waiting, cancelling the main run or judge, steering, caps, relay aliases and yielding to the older extension. The isolated tmux tests exercise both languages, applying and discarding settings, timer updates, transcript notices, usage and a 38-column window. No paid model calls. Tests do not measure real-model accuracy, test every plugin feature, launch real delegates or cover every terminal and theme.

@@ -1,6 +1,6 @@
 {
   "name": "@starlight0798/pi-keep-going",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Let Pi finish multi-step requests without typing 'continue'. Checks for authorized work with the current model, with a hard limit and English / 简体中文 controls.",
   "license": "MIT",
   "author": "Starlight0798",
@@ -17,7 +17,7 @@
   "keywords": ["pi-package", "pi-extension", "pi-coding-agent", "auto-continue", "task-completion"],
   "pi": {
     "extensions": ["./index.ts"],
-    "image": "https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.4.0/docs/preview.png"
+    "image": "https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.5.0/docs/preview.png"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

@@ -217,6 +217,9 @@ def rpc(proc, case, events, plugins, finished):
                 assert "keep-going" in names and ("auto-goal" in names) == (case == "yield"), names
                 if plugins:
                     assert {"rtk", "websearch", "open-tui", "acp", "relay"} <= names, names
+                send("enable", "prompt", message="/keep-going on")
+            elif key == "enable":
+                assert event["data"]["disposition"] == "handled", event
                 if case == "limit":
                     send("limit", "prompt", message="/keep-going limit 2")
                 elif case == "adopt":

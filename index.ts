@@ -229,7 +229,7 @@ function panel(ctx: ExtensionContext, cfg: Config, rows: () => string[][], apply
         const items = draft ? [[s.enabled, draft.enabled ? s.on : s.off], [s.limit, String(draft.limit)],
           [s.mode, s[draft.mode]], [s.language, s[draft.lang]]] : rows();
         const col = Math.max(...items.map(([label, value]) => value ? visibleWidth(label!) : 0)) + 2;
-        const lines = [theme.bold(theme.fg("accent", title)) + theme.fg("muted", draft ? ` · ${s.settings}` : "  v0.4.0"),
+        const lines = [theme.bold(theme.fg("accent", title)) + theme.fg("muted", draft ? ` · ${s.settings}` : "  v0.5.0"),
           theme.fg("border", "─".repeat(w))];
         items.forEach(([label = "", value], i) => {
           if (value === undefined) return lines.push(theme.fg("border", "─ ") + theme.bold(theme.fg("accent", label)));
@@ -313,7 +313,7 @@ async function check(pi: ExtensionAPI, ctx: ExtensionContext, data: NonNullable<
 }
 
 export default function keepGoing(pi: ExtensionAPI) {
-  const cfg: Config = { enabled: true, limit: 5, mode: "normal", lang: "auto" };
+  const cfg: Config = { enabled: false, limit: 5, mode: "verbose", lang: "auto" };
   let stats: Stats = { checks: 0, resumes: 0, tokens: 0 };
   let conflict = false, active = false;
   let relay = false;
