@@ -269,15 +269,16 @@ test("deadline works even if the provider never returns", async t => {
 test("persistent footer indicator mirrors on/off commands, language, and session reload", async () => {
   const f = fixture();
   const indicator = () => f.statuses.filter(([key]) => key === "keep-going-toggle").at(-1)?.[1];
-  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  await f.cmd("lang en");
+  assert.equal(indicator(), "Keep Going: ON");
   await f.cmd("off");
-  assert.match(indicator(), /自动接续：关闭 · \/keep-going on/);
-  await f.cmd("on");
-  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  assert.equal(indicator(), "Keep Going: OFF");
   await f.cmd("lang zh");
-  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  assert.equal(indicator(), "自动接续：关闭");
+  await f.cmd("on");
+  assert.equal(indicator(), "自动接续：开启");
   f.emit("session_start", {});
-  assert.match(indicator(), /自动接续：开启 · \/keep-going off/);
+  assert.equal(indicator(), "自动接续：开启");
 });
 
 test("language switching, status, opt-out and billion-context auxiliary header", async () => {

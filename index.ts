@@ -14,7 +14,7 @@ const usage = "/keep-going [on | off | status | lang zh|en|auto | limit 1-10 | m
 const strings = {
   en: {
     description: "Continue unfinished requests · 自动接续未完成任务",
-    on: "Enabled", off: "Disabled", paused: "Paused", indicator: (enabled: boolean, conflict: boolean) => `Keep Going: ${conflict ? "PAUSED" : enabled ? "ON" : "OFF"} · /keep-going ${enabled ? "off" : "on"}`, limit: "Limit", checking: "Checking",
+    on: "Enabled", off: "Disabled", paused: "Paused", indicator: (enabled: boolean, conflict: boolean) => `Keep Going: ${conflict ? "PAUSED" : enabled ? "ON" : "OFF"}`, limit: "Limit", checking: "Checking",
     status: "Status", model: "Judge model", current: "Current model", used: "This request",
     language: "Language", auto: "System", zh: "简体中文", en: "English", settings: "Settings",
     mode: "Notifications", quiet: "Quiet", normal: "Normal", verbose: "Verbose", enabled: "Auto-resume",
@@ -33,7 +33,7 @@ const strings = {
   },
   zh: {
     description: "自动接续未完成任务 · Continue unfinished requests",
-    on: "已开启", off: "已关闭", paused: "已让位", indicator: (enabled: boolean, conflict: boolean) => `自动接续：${conflict ? "已让位" : enabled ? "开启" : "关闭"} · /keep-going ${enabled ? "off" : "on"}`, limit: "接续上限", checking: "判定中",
+    on: "已开启", off: "已关闭", paused: "已让位", indicator: (enabled: boolean, conflict: boolean) => `自动接续：${conflict ? "已让位" : enabled ? "开启" : "关闭"}`, limit: "接续上限", checking: "判定中",
     status: "状态", model: "判定模型", current: "跟随当前模型", used: "本次请求",
     language: "界面语言", auto: "跟随系统", zh: "简体中文", en: "English", settings: "设置",
     mode: "提示程度", quiet: "安静", normal: "标准", verbose: "详细", enabled: "自动接续",
