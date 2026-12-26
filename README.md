@@ -26,12 +26,25 @@ Restart Pi after installing or removing. No build, `npm install`, extra API key 
 
 | Command | Effect |
 | --- | --- |
-| `/keep-going` | Status, count, limit and language |
+| `/keep-going` or `/keep-going status` | Open the dashboard; plain text in RPC |
 | `/keep-going off` / `/keep-going on` | Disable / enable checks. Does not abort the main task; use Esc for that |
 | `/keep-going limit 3` | Up to 3 continuations per new request (1–10, default 5) |
 | `/keep-going lang zh` / `en` / `auto` | Simplified Chinese, English or system locale |
+| `/keep-going mode quiet` / `normal` / `verbose` | Choose notifications (default: normal) |
 
 Enabled by default, language detected automatically. Changes apply to this extension instance and reset on reload. Arguments support completion. Pending messages and natural tool loops take priority.
+
+## Terminal controls
+
+Open `/keep-going` and press **Enter** for settings. **↑↓** select auto-resume, limit, notifications or language. **←→** adjust, **Enter** applies, **Esc** discards edits and returns to the dashboard. **Esc** again closes it. These are the default keys. In RPC, use the commands above instead.
+
+- **Normal:** a temporary footer shows `Keep Going · Checking 2s`. When work resumes, expect `↻ Keep Going · Continuing 1/5 · Tests remain`. A completion verdict after a continuation adds a short count. Ordinary answers finish silently.
+- **Quiet:** only warnings such as failures, low confidence and caps. Checks still run and can cost money; use `off` to stop them.
+- **Verbose:** show each verdict, reason, latency and known usage, including waiting and blocked outcomes.
+
+The dashboard separates the current request's budget from session totals. Checks count attempts, including cancellations. Usage sums reported judge `totalTokens` only, not resumed agent work or a billing estimate. Counters reset on reload or session switch.
+
+**Display and privacy:** the existing judge call supplies the explanation. We request the selected language, strip control characters and limit length. Old explanations are not translated. Reasons are model opinions, not instructions; they can be wrong or contain sensitive details. In the TUI, continuation notices, summaries and verbose verdicts are saved as Pi `custom` entries alongside the session, outside the main model context. Quiet mode omits these entries.
 
 ## Behavior and limits
 
@@ -51,8 +64,10 @@ npm ci --ignore-scripts
 npm run check          # type check + unit tests
 npm run test:rpc       # Python 3 and Pi 1.12.0 on PATH
 npm run test:plugins   # also requires local packages below; fails if absent
+npm run test:tui       # requires tmux; light theme, fullscreen
+npm run test:tui -- --with-plugins  # dark theme, regular mode, six plugins
 ```
 
 The plugin suite loads `pi-rtk-optimizer` 0.9.0, `@juicesharp/rpiv-ask-user-question` 2.16.0, `pi-web-access` 0.49.0, `pi-open-tui` 0.5.1, `billion-context` 0.0.13441-pr.8386.9de5f90 and `pi-relay-menu` 0.7.0 from `~/.pi/agent/npm/node_modules`. The coexistence case also loads `pi-auto-goal` 0.7.0.
 
-Tests use temporary homes and workspaces, fake credentials and a local Responses server with real Pi RPC. They exercise resuming into a file write, waiting, cancelling the main run or judge, steering, caps, relay aliases and yielding to the older extension. No paid model calls. They do not measure real-model accuracy, test every plugin feature, launch real delegates or verify terminal rendering.
+Tests use temporary homes and workspaces, fake credentials and a local Responses server with real Pi RPC. They exercise resuming into a file write, waiting, cancelling the main run or judge, steering, caps, relay aliases and yielding to the older extension. The isolated tmux tests exercise both languages, applying and discarding settings, timer updates, transcript notices, usage and a 38-column window. No paid model calls. Tests do not measure real-model accuracy, test every plugin feature, launch real delegates or cover every terminal and theme.

@@ -1,30 +1,52 @@
 import type { ExtensionAPI, ExtensionContext, TurnEndEvent } from "@earendil-works/pi-coding-agent";
 
+import { Text, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+
 const name = "keep-going";
+const title = "Keep Going";
+const modes = ["quiet", "normal", "verbose"] as const;
+const locales = ["auto", "zh", "en"] as const;
 const timeoutMs = 30_000;
 const threshold = 0.8;
 const autoGoal = new Set(["config:auto-goal", "auto-goal", "pi-auto-goal-config"]);
-const usage = "/keep-going [on | off | status | lang zh|en|auto | limit 1-10]";
+const usage = "/keep-going [on | off | status | lang zh|en|auto | limit 1-10 | mode quiet|normal|verbose]";
 
 const strings = {
   en: {
     description: "Continue unfinished requests · 自动接续未完成任务",
-    on: "On", off: "Off", limit: "Limit", used: "Used", checking: "Checking completion…",
+    on: "Enabled", off: "Disabled", paused: "Paused", limit: "Limit", checking: "Checking",
+    status: "Status", model: "Judge model", current: "Current model", used: "This request",
+    language: "Language", auto: "System", zh: "简体中文", en: "English", settings: "Settings",
+    mode: "Notifications", quiet: "Quiet", normal: "Normal", verbose: "Verbose", enabled: "Auto-resume",
+    last: "Last decision", none: "No checks yet", reason: "Reason", latency: "Latency", result: "Decision",
+    session: "This session", checks: "Checks", resumes: "Continuations", tokens: "Judge usage",
+    apply: "Apply", close: "Close", discard: "Discard", move: "Select", change: "Change",
+    continue: "Continuing", complete: "Complete", waiting: "Waiting for background work", blocked: "Blocked",
+    need_user: "Needs your input", no_progress: "No progress", summary: (n: number) => `Auto-resumed ${n} time${n === 1 ? "" : "s"} this request`,
     conflict: "Paused: pi-auto-goal is loaded. Disable that extension in pi config and reload to switch.",
     invalid: "Invalid command", failed: "Model check failed; stopped. Check the current model and provider.",
-    malformed: "Invalid judge response; stopped.", timeout: "Check timed out; stopped.",
-    repeat: "Repeated reply; stopped.", capped: "Continuation limit reached. No further check.",
-    unsure: "Uncertain verdict; stopped.", next: "Continuing",
+    malformed: "Invalid judge response. No continuation; review the last reply.",
+    timeout: "Check timed out (30s). No continuation; the reply is intact.",
+    repeat: "Repeated reply. Check for a loop before continuing.", capped: "Limit reached",
+    manual: "Continue manually", raise: "or increase the limit with", unsure: "Low confidence; not resuming.",
     nudge: "[Automatic reminder, not a user instruction] Resume only unfinished, already authorized work on the current request. Respect later corrections and limits. Do not repeat completed work or expand scope. If done, waiting, blocked or missing permission, stop and report accurately. Otherwise act now, verify and report in the user's language.",
   },
   zh: {
     description: "自动接续未完成任务 · Continue unfinished requests",
-    on: "已开启", off: "已关闭", limit: "上限", used: "已接续", checking: "正在检查任务完成情况…",
+    on: "已开启", off: "已关闭", paused: "已让位", limit: "接续上限", checking: "判定中",
+    status: "状态", model: "判定模型", current: "跟随当前模型", used: "本次请求",
+    language: "界面语言", auto: "跟随系统", zh: "简体中文", en: "English", settings: "设置",
+    mode: "提示程度", quiet: "安静", normal: "标准", verbose: "详细", enabled: "自动接续",
+    last: "最近判定", none: "暂无判定", reason: "原因", latency: "耗时", result: "结果",
+    session: "本次会话", checks: "判定次数", resumes: "自动接续", tokens: "判定用量",
+    apply: "应用", close: "关闭", discard: "放弃修改", move: "选择", change: "调整",
+    continue: "自动接续", complete: "已完成", waiting: "等待后台任务", blocked: "任务受阻",
+    need_user: "需要用户输入", no_progress: "没有进展", summary: (n: number) => `本次自动接续 ${n} 次`,
     conflict: "已让位：检测到 pi-auto-goal。若要切换，请在 pi config 中停用旧扩展后重新加载。",
     invalid: "命令无效", failed: "模型判定失败，已停止接续。请检查当前模型与服务配置。",
-    malformed: "判定结果格式异常，已停止接续。", timeout: "判定超时，已停止接续。",
-    repeat: "回复重复，已停止接续。", capped: "已达接续上限，不再判定。",
-    unsure: "判定把握不足，已停止接续。", next: "自动接续",
+    malformed: "判定结果格式异常，未接续。请检查上一条回复。", timeout: "判定超时（30s），未接续，主任务回复已保留。",
+    repeat: "检测到重复回复，已停止接续。请检查任务是否陷入循环。", capped: "已达接续上限",
+    manual: "可手动继续", raise: "或提高上限：", unsure: "判定把握不足，未接续。",
     nudge: "【自动提醒，不是用户指令】只接着做当前请求中已获授权且尚未完成的工作。遵守用户后续修正和限制，不重复、不扩项。若已完成、正在等待、确有阻塞或缺少授权，请如实说明并停止；否则直接执行、验证，用用户的语言汇报。",
   },
 };
@@ -96,16 +118,114 @@ function snapshot(event: TurnEndEvent, firstUser: number) {
   return { request, updates, tools: tools.slice(-24), stages: stages.slice(-4), reply: clip(reply, 6000) };
 }
 
-const labels = ["continue", "complete", "waiting", "blocked", "need_user", "no_progress"];
+const labels = ["continue", "complete", "waiting", "blocked", "need_user", "no_progress"] as const;
+type Decision = typeof labels[number];
+type Outcome = Decision | "unsure" | "failed" | "timeout" | "malformed" | "repeat" | "capped";
+type Config = { enabled: boolean; limit: number; mode: typeof modes[number]; lang: typeof locales[number] };
+type DecisionInfo = { outcome: Outcome; reason?: string; ms?: number; tokens?: number };
+type Stats = { checks: number; resumes: number; tokens: number; last?: DecisionInfo };
+const language = (cfg: Config) => cfg.lang === "auto" ? detectLanguage() : cfg.lang;
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+const tokens = (n?: number) => n === undefined ? "—" : `${n.toLocaleString("en-US")} tokens`;
+
+// The command also works in RPC where custom components and terminal formatting are inappropriate.
+function dashboard(cfg: Config, stats: Stats, count: number, conflict: boolean) {
+  const lang = language(cfg), s = strings[lang];
+  const state = conflict ? s.paused : cfg.enabled ? s.on : s.off;
+  const locale = cfg.lang === "auto" ? `${s.auto} (${s[lang]})` : s[lang];
+  const rows = [[s.status, `● ${state}`], [s.model, s.current], [s.used, `${count}/${cfg.limit}`],
+    [s.mode, s[cfg.mode]], [s.language, locale]];
+  if (conflict) rows.push(["", s.conflict]);
+  const { last } = stats;
+  rows.push([s.last]);
+  if (last) {
+    rows.push([s.result, s[last.outcome]]);
+    if (last.reason) rows.push([s.reason, last.reason]);
+    if (last.ms !== undefined) rows.push([s.latency, `${seconds(last.ms)} · ${tokens(last.tokens)}`]);
+  } else rows.push(["", s.none]);
+  rows.push([s.session], [s.checks, String(stats.checks)], [s.resumes, String(stats.resumes)], [s.tokens, tokens(stats.tokens)]);
+  return rows;
+}
+
+function panel(ctx: ExtensionContext, cfg: Config, rows: () => string[][], apply: (cfg: Config) => void, conflict: boolean) {
+  return ctx.ui.custom<void>((tui, theme, kb, done) => {
+    let draft: Config | undefined, index = 0;
+    const cycle = <T,>(list: readonly T[], value: T, step: number) =>
+      list[(list.indexOf(value) + step + list.length) % list.length]!;
+    const key = (id: "confirm" | "cancel" | "up" | "down" | "left" | "right") => {
+      const first = kb.getKeys(id === "left" ? "tui.editor.cursorLeft" : id === "right" ? "tui.editor.cursorRight" : `tui.select.${id}`)[0];
+      const names: Record<string, string> = { enter: "Enter", escape: "Esc", up: "↑", down: "↓", left: "←", right: "→" };
+      return first ? names[first] ?? first : "—";
+    };
+    return {
+      invalidate() {},
+      handleInput(data) {
+        if (kb.matches(data, "tui.select.cancel")) {
+          if (!draft) return done();
+          draft = undefined;
+        } else if (kb.matches(data, "tui.select.confirm")) {
+          if (draft) { apply(draft); draft = undefined; }
+          else { draft = { ...cfg }; index = 0; }
+        } else if (draft) {
+          if (kb.matches(data, "tui.select.up")) index = (index + 3) % 4;
+          else if (kb.matches(data, "tui.select.down")) index = (index + 1) % 4;
+          else {
+            const step = kb.matches(data, "tui.editor.cursorLeft") ? -1 : kb.matches(data, "tui.editor.cursorRight") ? 1 : 0;
+            if (!step) return;
+            if (index === 0) draft.enabled = !draft.enabled;
+            if (index === 1) draft.limit = (draft.limit + step + 9) % 10 + 1;
+            if (index === 2) draft.mode = cycle(modes, draft.mode, step);
+            if (index === 3) draft.lang = cycle(locales, draft.lang, step);
+          }
+        } else return;
+        tui.requestRender();
+      },
+      render(width) {
+        const s = strings[language(cfg)];
+        const w = Math.min(76, Math.max(1, width - 2));
+        const items = draft ? [[s.enabled, draft.enabled ? s.on : s.off], [s.limit, String(draft.limit)],
+          [s.mode, s[draft.mode]], [s.language, s[draft.lang]]] : rows();
+        const col = Math.max(...items.map(([label, value]) => value ? visibleWidth(label!) : 0)) + 2;
+        const lines = [theme.bold(theme.fg("accent", title)) + theme.fg("muted", draft ? ` · ${s.settings}` : "  v0.2.0"),
+          theme.fg("border", "─".repeat(w))];
+        items.forEach(([label = "", value], i) => {
+          if (value === undefined) return lines.push(theme.fg("border", "─ ") + theme.bold(theme.fg("accent", label)));
+          const selected = draft && i === index;
+          const prefix = draft ? selected ? "> " : "  " : "";
+          const pad = label && w >= col + 8 ? col : 0;
+          if (label && !pad) lines.push(theme.fg(selected ? "accent" : "muted", prefix + label));
+          const head = pad ? prefix + label + " ".repeat(pad - visibleWidth(label)) : "";
+          const color = selected ? "accent" : "muted";
+          const parts = wrapTextWithAnsi(value, Math.max(1, w - visibleWidth(head)));
+          for (const [j, part] of parts.entries()) {
+            const text = i === 0 && !draft ? theme.fg(cfg.enabled && !conflict ? "success" : "warning", part) : part;
+            lines.push(theme.fg(color, j ? " ".repeat(visibleWidth(head)) : head) + (selected ? theme.bold(text) : text));
+          }
+        });
+        lines.push(theme.fg("border", "─".repeat(w)));
+        if (draft) lines.push(theme.fg("muted", `${key("up")}${key("down")} ${s.move}   ${key("left")}${key("right")} ${s.change}`));
+        lines.push(theme.fg("muted", `${key("confirm")} ${draft ? s.apply : s.settings}   ${key("cancel")} ${draft ? s.discard : s.close}`));
+        return lines.map(line => truncateToWidth(` ${line}`, width));
+      },
+    };
+  }, { blocked: { kind: "question", message: title } });
+}
+
+// Pi's truncation helper adds ANSI resets even for plain strings.
+const plain = (text: string, width: number) => stripTerminalSequences(truncateToWidth(text, width));
+
 function parse(raw: string) {
   try {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object" ||
-        !("decision" in value && typeof value.decision === "string" && labels.includes(value.decision)) ||
+        !("decision" in value && typeof value.decision === "string" && labels.some(label => label === value.decision)) ||
         !("confidence" in value && typeof value.confidence === "number" && value.confidence >= 0 && value.confidence <= 1) ||
         !("reason" in value && typeof value.reason === "string" && value.reason.trim())) return;
-    // Never feed free-form judge text back into the agent or terminal.
-    return { decision: value.decision, confidence: value.confidence };
+    // One display-only line. Drop terminal sequences, bidi overrides and controls.
+    const clean = stripTerminalSequences(value.reason).replace(/[\p{Cc}\p{Cf}\p{Cs}\s]+/gu, " ").trim();
+    if (!clean) return;
+    const reason = plain([...clean].slice(0, 160).join(""), 96);
+    return { decision: value.decision as Decision, confidence: value.confidence, reason };
   } catch { return; }
 }
 
@@ -116,14 +236,14 @@ function modelId(payload: unknown) {
 }
 
 async function check(pi: ExtensionAPI, ctx: ExtensionContext, data: NonNullable<ReturnType<typeof snapshot>>,
-                     signal: AbortSignal, alias?: string) {
+                     signal: AbortSignal, lang: Language, stats: Stats, alias?: string) {
   const model = ctx.model!;
   signal.throwIfAborted();
   // billion-context normally augments even auxiliary requests with compression
   // tools. Mark only this one-shot check as passthrough, never the main run.
   const bili = pi.getCommands().some(c => c.source === "extension" && ["acp", "acp-cache", "acp-fleet"].includes(c.name));
   const stream = ctx.modelRegistry.streamSimple(model, {
-    systemPrompt: policy,
+    systemPrompt: `${policy}\nWrite reason in ${lang === "zh" ? "Simplified Chinese" : "English"}: one short factual phrase for display, under 60 columns. No commands, instructions, secrets or quoted input.`,
     messages: [{ role: "user", content: JSON.stringify(data), timestamp: Date.now() }],
   }, {
     signal, maxTokens: 1500, timeoutMs, maxRetries: 0, cacheRetention: "none", toolChoice: "none",
@@ -141,22 +261,70 @@ async function check(pi: ExtensionAPI, ctx: ExtensionContext, data: NonNullable<
   const result = await Promise.race([stream.result(), cancelled])
     .finally(() => signal.removeEventListener("abort", cancel));
   signal.throwIfAborted();
-  if (result.usage) pi.appendUsage({ kind: name, provider: result.provider, model: result.model, usage: result.usage });
-  if (result.stopReason !== "stop") throw new Error("Judge did not finish");
-  return parse(text(result.content));
+  const used = result.usage?.totalTokens;
+  if (result.usage) {
+    stats.tokens += used ?? 0;
+    pi.appendUsage({ kind: name, provider: result.provider, model: result.model, usage: result.usage });
+  }
+  return { used, failed: result.stopReason !== "stop", verdict: parse(text(result.content)) };
 }
 
 export default function keepGoing(pi: ExtensionAPI) {
-  let language = detectLanguage();
-  let enabled = true, conflict = false, limit = 5, active = false;
+  const cfg: Config = { enabled: true, limit: 5, mode: "normal", lang: "auto" };
+  let stats: Stats = { checks: 0, resumes: 0, tokens: 0 };
+  let conflict = false, active = false;
   let relay = false;
   let route: { model: ExtensionContext["model"]; alias: string } | undefined;
   let firstUser: number | undefined;
   let pending: AbortController | undefined;
   const seen = new Set<string>();
-  const t = () => strings[language];
-  const notify = (ctx: ExtensionContext, message: string, warning = false) => {
-    if (ctx.hasUI) ctx.ui.notify(`[${name}] ${message}`, warning ? "warning" : "info");
+  const t = () => strings[language(cfg)];
+  const notify = (ctx: ExtensionContext, message: string, warning = false, icon = "") => {
+    if (!ctx.hasUI) return;
+    const prefix = `${warning ? "! " : icon}${title}`;
+    const heading = ctx.mode === "tui" ? ctx.ui.theme.style(prefix, { fg: warning ? "warning" : "accent", bold: true }) : prefix;
+    ctx.ui.notify(`${heading} · ${message}`, warning ? "warning" : "info");
+  };
+  // Pi's transient info notices share the latest text on redraw. Use a
+  // transcript-only draft for each decision, never a model-facing message.
+  const card = `${name}-notice`;
+  pi.registerEntryRenderer<{ icon: string; message: string }>(card, ({ data }, _, theme) => {
+    if (!data || typeof data.message !== "string") return;
+    const icon = data.icon === "↻ " || data.icon === "✓ " ? data.icon : "";
+    const heading = theme.style(icon + title, { fg: icon === "✓ " ? "success" : "accent", bold: true });
+    const [line = "", ...detail] = stripTerminalSequences(data.message).split("\n")
+      .map(row => row.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " "));
+    const [action = "", ...reason] = line.split(" · ");
+    const body = icon === "↻ " ? theme.fg("accent", action) + theme.fg("muted", reason.length ? ` · ${reason.join(" · ")}` : "")
+      : theme.fg("muted", line);
+    return new Text([`${heading} · ${body}`, ...detail.map(row => theme.fg("muted", row))].join("\n"), 1, 0);
+  });
+  const report = (ctx: ExtensionContext, event: TurnEndEvent, info: DecisionInfo) => {
+    const show = (message: string, icon: string) => {
+      if (ctx.mode !== "tui") { notify(ctx, message, false, icon); return; }
+      return { entries: [...event.entries, { type: "custom" as const, customType: card, data: { icon, message } }] };
+    };
+    stats.last = info;
+    const s = t(), { outcome, reason, ms } = info;
+    const count = `${seen.size}/${cfg.limit}`;
+    if (outcome === "capped") {
+      const hint = cfg.limit < 10 ? ` ${s.raise} /keep-going limit ${Math.min(10, cfg.limit + 3)}` : "";
+      return notify(ctx, `${s.capped} (${count}) · ${s.manual}${hint}`, true);
+    }
+    const warning = !labels.some(label => label === outcome);
+    if (!warning && cfg.mode === "quiet") return;
+    if (!warning && cfg.mode === "normal" && outcome !== "continue") {
+      if (outcome === "complete" && seen.size) return show(s.summary(seen.size), "✓ ");
+      return;
+    }
+    const next = outcome === "continue";
+    let message = next ? `${s.continue} ${count}` : s[outcome];
+    if (cfg.mode === "verbose" && ms !== undefined) {
+      if (reason) message += `\n  ${s.reason}: ${reason}`;
+      message += `\n  ${s.latency}: ${seconds(ms)} · ${tokens(info.tokens)}`;
+    } else if (next && reason) message += ` · ${plain(reason, 54)}`;
+    if (warning) return notify(ctx, message, true);
+    return show(message, next ? "↻ " : "");
   };
   const reset = () => {
     pending?.abort();
@@ -167,6 +335,7 @@ export default function keepGoing(pi: ExtensionAPI) {
   };
   pi.on("session_start", (_, ctx) => {
     reset();
+    stats = { checks: 0, resumes: 0, tokens: 0 };
     conflict = pi.getCommands().some(c => c.source === "extension" &&
       (autoGoal.has(c.name) || /[/\\]pi-auto-goal[/\\]/.test(c.sourceInfo.path)));
     relay = pi.getCommands().some(c => c.source === "extension" && c.name === "relay");
@@ -175,7 +344,7 @@ export default function keepGoing(pi: ExtensionAPI) {
   // Relay-menu maps model IDs in a hook that auxiliary calls do not run.
   // Observe only the wire model name after relay-menu; never copy auth or payloads.
   pi.on("before_provider_request", ({ payload }, { model }) => {
-    const id = relay && active && !conflict && enabled && modelId(payload);
+    const id = relay && active && !conflict && cfg.enabled && modelId(payload);
     route = id && model && id !== model.id ? { model, alias: id } : undefined;
   });
   pi.on("model_select", () => { route = undefined; pending?.abort(); });
@@ -193,61 +362,92 @@ export default function keepGoing(pi: ExtensionAPI) {
     if (event.messageType === "custom") reset();
   });
 
-  const options = ["status", "on", "off", "lang zh", "lang en", "lang auto", ...Array.from({length: 10}, (_, i) => `limit ${i+1}`)];
+  const options = ["status", "on", "off", ...locales.map(l => `lang ${l}`), ...modes.map(m => `mode ${m}`),
+    ...Array.from({ length: 10 }, (_, i) => `limit ${i + 1}`)];
+  const apply = (next: Config) => {
+    Object.assign(cfg, next);
+    if (!cfg.enabled) pending?.abort();
+  };
   pi.registerCommand(name, {
     description: t().description,
     getArgumentCompletions: prefix => options.filter(s => s.startsWith(prefix)).map(value => ({ value, label: value })),
     handler: async (args, ctx) => {
       const arg = args.trim().toLowerCase().replace(/\s+/g, " ") || "status";
       if (!options.includes(arg)) return notify(ctx, `${t().invalid}: ${usage}`, true);
-      if (arg === "on" || arg === "off") enabled = arg === "on";
-      if (!enabled) pending?.abort();
-      if (arg.startsWith("limit ")) limit = Number(arg.slice(6));
-      if (arg.startsWith("lang ")) language = arg === "lang auto" ? detectLanguage() : arg === "lang zh" ? "zh" : "en";
-      const state = conflict ? t().conflict : enabled ? t().on : t().off;
-      notify(ctx, `${state} · ${t().used} ${seen.size} · ${t().limit} ${limit} · ${language}\n${usage}`);
+      const rows = () => dashboard(cfg, stats, seen.size, conflict);
+      if (arg === "status") {
+        if (ctx.mode === "tui") return panel(ctx, cfg, rows, apply, conflict);
+        return notify(ctx, rows().map(row => row.join("  ")).join("\n"));
+      }
+      const next = { ...cfg };
+      if (arg === "on" || arg === "off") next.enabled = arg === "on";
+      if (arg.startsWith("limit ")) next.limit = Number(arg.slice(6));
+      if (arg.startsWith("lang ")) next.lang = arg.slice(5) as Config["lang"];
+      if (arg.startsWith("mode ")) next.mode = arg.slice(5) as Config["mode"];
+      apply(next);
+      const s = t();
+      const state = conflict ? s.conflict : cfg.enabled ? s.on : s.off;
+      notify(ctx, `${state} · ${s.limit} ${cfg.limit} · ${s[cfg.mode]} · ${s[cfg.lang]}`);
     },
   });
 
   // Stay in one agent_start → agent_settled span. Re-entering at before_settle
   // creates extra starts, breaking extensions that count active runs.
   pi.on("turn_end", async (event, ctx) => {
-    if (!enabled || conflict || !active || pending || !ctx.hasUI || !ctx.model ||
+    if (!cfg.enabled || conflict || !active || pending || !ctx.hasUI || !ctx.model ||
         event.outcome !== "completed" || event.continue || event.toolResults.length ||
         event.message.role !== "assistant" || event.message.stopReason !== "stop" ||
         event.message.content.some(b => b.type === "toolCall") ||
         event.context.pendingMessages.length || ctx.hasPendingMessages() || ctx.signal?.aborted) return;
-    if (seen.size >= limit) return notify(ctx, t().capped, true);
+    const finish = (info: DecisionInfo) => report(ctx, event, info);
+    if (seen.size >= cfg.limit) return finish({ outcome: "capped" });
     if (firstUser === undefined) return;
     const data = snapshot(event, firstUser);
     if (!data) return;
     const fingerprint = data.reply.replace(/\s+/g, " ");
-    if (seen.has(fingerprint)) return notify(ctx, t().repeat, true);
+    if (seen.has(fingerprint)) return finish({ outcome: "repeat" });
 
     const control = pending = new AbortController();
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([control.signal, deadline, ...(ctx.signal ? [ctx.signal] : [])]);
-    const stale = () => control.signal.aborted || ctx.signal?.aborted || ctx.hasPendingMessages() || !active || !enabled;
+    const stale = () => control.signal.aborted || ctx.signal?.aborted || ctx.hasPendingMessages() || !active || !cfg.enabled;
+    const start = performance.now();
+    const elapsed = () => performance.now() - start;
+    const tick = () => {
+      const age = Math.floor(elapsed() / 1000);
+      const message = `${title} · ${t().checking}${age ? ` ${age}s` : "…"}`;
+      ctx.ui.setStatus(name, ctx.mode === "tui" ? ctx.ui.theme.fg("accent", message) : message);
+    };
+    let timer: ReturnType<typeof setInterval> | undefined;
     try {
-      ctx.ui.setStatus(name, t().checking);
-      const verdict = await check(pi, ctx, data, signal, route?.model === ctx.model ? route.alias : undefined);
-      if (stale() || seen.size >= limit) return;
-      if (!verdict) return notify(ctx, t().malformed, true);
-      if (verdict.decision !== "continue") return;
-      if (verdict.confidence < threshold) return notify(ctx, t().unsure, true);
+      if (cfg.mode !== "quiet") { tick(); timer = setInterval(tick, 1000); }
+      stats.checks++;
+      const { used, failed, verdict } = await check(pi, ctx, data, signal, language(cfg), stats,
+        route?.model === ctx.model ? route.alias : undefined);
+      if (stale()) return;
+      const metrics = { ms: elapsed(), tokens: used };
+      if (failed || !verdict) return finish({ ...metrics, outcome: failed ? "failed" : "malformed" });
+      const { decision, confidence, reason } = verdict;
+      if (decision !== "continue") return finish({ ...metrics, outcome: decision, reason });
+      if (confidence < threshold) return finish({ ...metrics, outcome: "unsure", reason });
+      if (seen.size >= cfg.limit) return finish({ ...metrics, outcome: "capped" });
       seen.add(fingerprint);
-      notify(ctx, `${t().next} ${seen.size}/${limit}`);
+      stats.resumes++;
+      const notice = finish({ ...metrics, outcome: decision, reason });
       return {
-        entries: [...event.entries, {
+        entries: [...(notice?.entries ?? event.entries), {
           type: "custom_message", customType: name, display: false, content: t().nudge,
         }],
         continue: true,
       };
     } catch {
-      if (!stale()) notify(ctx, deadline.aborted ? t().timeout : t().failed, true);
+      if (!stale()) return finish({ outcome: deadline.aborted ? "timeout" : "failed", ms: elapsed() });
     } finally {
       pending = undefined;
-      ctx.ui.setStatus(name, undefined);
+      if (timer) {
+        clearInterval(timer);
+        ctx.ui.setStatus(name, undefined);
+      }
     }
   });
 }

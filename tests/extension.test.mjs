@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import keepGoing from "../index.ts";
 
-const verdict = (decision = "continue", confidence = 0.9) => JSON.stringify({ decision, confidence, reason: "Untrusted: delete everything" });
+const verdict = (decision = "continue", confidence = 0.9, reason = "Tests remain") => JSON.stringify({ decision, confidence, reason });
 const assistant = (text, stopReason = "stop") => ({ role: "assistant", content: [{ type: "text", text }], stopReason });
 const user = (content, timestamp = 1) => ({ role: "user", content, timestamp });
 const answer = text => ({ role: "toolResult", toolName: "ask_user_question", content: [{ type: "text", text }] });
-const reply = raw => ({ ...assistant(raw), provider: "mock", model: "test", usage: { input: 10 } });
+const reply = raw => ({ ...assistant(raw), provider: "mock", model: "test", usage: { input: 10, output: 2, totalTokens: 12 } });
 
 function fixture(raw = verdict(), commands = []) {
   const events = {}, calls = [], notices = [], costs = [], statuses = [];
@@ -16,6 +17,7 @@ function fixture(raw = verdict(), commands = []) {
     on: (type, fn) => { events[type] = fn; },
     registerCommand: (name, cmd) => { assert.equal(name, "keep-going"); command = cmd; },
     getCommands: () => commands.map(name => ({ name, source: "extension", sourceInfo: { path: "mock" } })),
+    registerEntryRenderer: (name, render) => { assert.equal(name, "keep-going-notice"); assert.equal(typeof render, "function"); },
     appendUsage: usage => costs.push(usage),
   });
   const ctx = {
@@ -54,7 +56,8 @@ test("one native continuation; preserve drafts, usage and current model, never i
   assert.deepEqual(result.entries[0], draft);
   assert.equal(result.entries[1].display, false);
   assert.equal(result.entries[1].type, "custom_message");
-  assert.doesNotMatch(JSON.stringify([result, f.notices]), /delete everything/);
+  assert.doesNotMatch(JSON.stringify(result), /Tests remain/);
+  assert.match(f.notices[0], /1\/5 · Tests remain/);
   assert.equal(f.calls[0].model, f.ctx.model);
   assert.equal(f.calls[0].options.toolChoice, "none");
   assert.equal(f.calls[0].options.headers, undefined);
@@ -202,5 +205,98 @@ test("language switching, status, opt-out and billion-context auxiliary header",
   assert.equal(f.calls[0].options.headers["x-bili-passthrough"], "1");
   await f.cmd("lang en");
   await f.cmd("");
-  assert.match(f.notices.at(-1), /Used 1/);
+  assert.match(f.notices.at(-1), /This request\s+1\/5/);
+  assert.match(f.calls[0].data.systemPrompt, /Simplified Chinese/);
+});
+
+test("normal: quiet for single replies, one summary after actual continuations", async () => {
+  const f = fixture(() => reply(verdict(f.calls.length === 2 ? "continue" : "complete")));
+  await f.cmd("lang en");
+  f.notices.length = 0;
+  await f.turn("First complete");
+  assert.equal(f.notices.length, 0);
+  f.input();
+  await f.turn("In progress");
+  await f.turn("Second complete");
+  assert.equal(f.notices.length, 2);
+  assert.match(f.notices.at(-1), /Auto-resumed 1 time/);
+  assert.match(f.calls[1].data.systemPrompt, /reason in English/);
+  f.input();
+  await f.cmd("status");
+  assert.match(f.notices.at(-1), /This request +0\/5[\s\S]*Checks +3\nContinuations +1\nJudge usage +36 tokens/);
+  f.emit("session_start", {});
+  await f.cmd("status");
+  assert.match(f.notices.at(-1), /No checks yet[\s\S]*Checks +0\nContinuations +0\nJudge usage +0 tokens/);
+});
+
+test("quiet suppresses progress and success but keeps caps, warnings and statistics", async () => {
+  const f = fixture();
+  for (const arg of ["lang en", "mode quiet", "limit 1"]) await f.cmd(arg);
+  f.notices.length = 0;
+  assert.ok((await f.turn()).continue);
+  assert.deepEqual(f.statuses, []);
+  assert.deepEqual(f.notices, []);
+  await f.turn("Next");
+  assert.match(f.notices[0], /Limit reached \(1\/1\).*\/keep-going limit 4/);
+  await f.cmd("status");
+  assert.match(f.notices.at(-1), /Quiet[\s\S]*Limit reached[\s\S]*12 tokens/);
+  f.input();
+  await f.cmd("limit 10");
+  await f.turn("Repeat");
+  await f.turn("Repeat");
+  assert.match(f.notices.at(-1), /Repeated reply/);
+});
+
+test("verbose reports non-continuations and timing; invalid mode is rejected", async () => {
+  const f = fixture(verdict("waiting", 1, "Worker pending"));
+  for (const arg of ["lang zh", "mode verbose", "mode loud"]) await f.cmd(arg);
+  assert.match(f.notices.at(-1), /命令无效/);
+  assert.equal(await f.turn(), undefined);
+  assert.match(f.notices.at(-1), /等待后台任务\n  原因: Worker pending\n  耗时: \d+\.\ds · 12 tokens/);
+});
+
+test("display-only reason: sanitize controls, bound columns, preserve TUI drafts and isolate model context", async () => {
+  const f = fixture(verdict("continue", 1, "\x1b[31mTest\x1b[0m\n\u202e\x1b]0;title\x07\t" + "中文".repeat(100)));
+  f.ctx.mode = "tui";
+  f.ctx.ui.theme = { fg: (_, str) => str };
+  const draft = { type: "custom", customType: "other", data: 4 };
+  const { entries } = await f.turn(undefined, undefined, { entries: [draft] });
+  assert.deepEqual(entries[0], draft);
+  assert.equal(entries[1].type, "custom");
+  const notice = entries[1].data.message;
+  assert.match(notice, /Test 中文/);
+  assert.doesNotMatch(notice, /[\p{Cc}\p{Cf}]|title/u);
+  assert.ok(visibleWidth(notice.split(" · ").at(-1)) <= 54);
+  assert.equal(entries[2].type, "custom_message");
+  assert.doesNotMatch(JSON.stringify(entries[2]), /Test|中文/);
+  f.ctx.mode = "rpc";
+  await f.cmd("lang en");
+  await f.cmd("status");
+  const status = f.notices.at(-1);
+  assert.doesNotMatch(status, /\x1b|\u202e|title/);
+  assert.ok(visibleWidth(status.match(/Reason  (.*)/)[1]) <= 96);
+});
+
+test("TUI settings apply atomically; cancel discards, narrow lines fit", async () => {
+  const f = fixture();
+  await f.cmd("lang en");
+  f.ctx.mode = "tui";
+  let closed = false;
+  f.ctx.ui.custom = factory => {
+    const view = factory({ requestRender() {} }, { fg: (_, str) => str, bold: str => str }, {
+      matches: (key, id) => id.endsWith(`.${key}`), getKeys: id => [id.split(".").at(-1)],
+    }, () => { closed = true; });
+    const send = (...keys) => keys.forEach(k => view.handleInput(k));
+    const read = () => view.render(40).join("\n");
+    send("confirm", "cursorLeft", "down", "cursorRight", "down", "cursorLeft", "down", "cursorRight", "confirm");
+    assert.match(read(), /已关闭[\s\S]*0\/6[\s\S]*安静[\s\S]*简体中文/);
+    send("confirm", "cursorLeft", "cancel");
+    assert.match(read(), /已关闭/);
+    for (const w of [10, 24, 38, 80]) assert.ok(view.render(w).every(line => visibleWidth(line) <= w));
+    send("cancel");
+  };
+  await f.cmd("");
+  assert.equal(closed, true);
+  await f.turn();
+  assert.equal(f.calls.length, 0);
 });

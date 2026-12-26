@@ -127,6 +127,8 @@ def mock_handler(steps, seen, plugins, events, finished):
                 assert len(seen) <= len(steps), f"unexpected request: {seen}"
                 step = steps[len(seen) - 1]
                 assert judge == (step in VERDICTS or step.endswith("-judge")), (step, seen)
+                if not judge:
+                    assert VERDICTS["continue"] not in json.dumps(body["input"]), "display reason leaked into model input"
                 if step == "write" or (step == "done" and model == ALIAS):
                     assert "Automatic reminder" in json.dumps(body["input"]), "missing continuation message"
                 if step == "steer-judge":
