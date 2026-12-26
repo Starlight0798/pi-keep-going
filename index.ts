@@ -229,7 +229,7 @@ function panel(ctx: ExtensionContext, cfg: Config, rows: () => string[][], apply
         const items = draft ? [[s.enabled, draft.enabled ? s.on : s.off], [s.limit, String(draft.limit)],
           [s.mode, s[draft.mode]], [s.language, s[draft.lang]]] : rows();
         const col = Math.max(...items.map(([label, value]) => value ? visibleWidth(label!) : 0)) + 2;
-        const lines = [theme.bold(theme.fg("accent", title)) + theme.fg("muted", draft ? ` · ${s.settings}` : "  v0.3.0"),
+        const lines = [theme.bold(theme.fg("accent", title)) + theme.fg("muted", draft ? ` · ${s.settings}` : "  v0.4.0"),
           theme.fg("border", "─".repeat(w))];
         items.forEach(([label = "", value], i) => {
           if (value === undefined) return lines.push(theme.fg("border", "─ ") + theme.bold(theme.fg("accent", label)));

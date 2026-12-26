@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import manifest from "../package.json" with { type: "json" };
 import cases from "./judge-cases.json" with { type: "json" };
 import keepGoing from "../index.ts";
 
@@ -376,7 +377,8 @@ test("TUI settings apply atomically; cancel discards, narrow lines fit", async (
     }, () => { closed = true; });
     const send = (...keys) => keys.forEach(k => view.handleInput(k));
     const read = () => view.render(40).join("\n");
-    send("confirm", "cursorLeft", "down", "cursorRight", "down", "cursorLeft", "down", "cursorRight", "confirm");
+    assert.ok(read().includes(`v${manifest.version}`));
+    send("confirm", "cursorLeft", "down", "cursorRight", "down", "cursorLeft", "down", "cursorLeft", "confirm");
     assert.match(read(), /已关闭[\s\S]*0\/6[\s\S]*安静[\s\S]*简体中文/);
     send("confirm", "cursorLeft", "cancel");
     assert.match(read(), /已关闭/);

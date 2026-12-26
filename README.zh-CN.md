@@ -1,23 +1,28 @@
-# pi-keep-going
+# Keep Going · Pi 自动接续
 
-[English](README.md) · 简体中文
+[English](https://github.com/Starlight0798/pi-keep-going#readme) · 简体中文 · [MIT](https://github.com/Starlight0798/pi-keep-going/blob/main/LICENSE)
 
 让 Pi 在阶段汇报后接着做已经交代的事。例如你要求「改代码、补测试并运行」，Pi 却回复「代码改好了，下一步可以补测试」。扩展会请当前模型独立检查是否还有明确、获授权、现在就能做的工作；有才接续。**不是定时发送「继续」。**
 
 面向 Pi **1.12.0**、Node.js **22.19+**。一个 TypeScript 文件，无额外运行时依赖，支持 TUI 和 RPC，不接管 print / JSON 批处理。
 
+**默认开启。** 每次符合条件的停顿（包括普通问答）最多额外调用一次模型。接续工作也会消耗额度。输入 `/keep-going off` 可关闭判定。
+
+![本地模拟模型的 TUI 测试节选，重新排版：Pi 在汇报准备完成后自动接续一次，写入 result.txt 并停止。](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.4.0/docs/preview.png)
+
 ## 试用和安装
 
+请使用包含 `@starlight0798/` 的完整包名，不带前缀的 `pi-keep-going` 是另一个项目。若从本地仓库切换，请先用 `pi remove ~/pi-keep-going` 移除原来的本地引用。
+
 ```sh
-cd ~/pi-keep-going
-pi -e ./index.ts                  # 仅本次启动，不改设置
+pi -e npm:@starlight0798/pi-keep-going       # 仅本次启动
+pi install npm:@starlight0798/pi-keep-going  # 安装到个人环境
 ```
 
 进入 Pi 后输入 `/keep-going` 查看状态。**如果你已加载 `pi-auto-goal`，本扩展只显示让位提示，不做判定。** 即使在旧插件内关闭它，本扩展也不会猜测其运行状态。要切换时，在终端执行 `pi config`，取消加载旧扩展，保留其软件包和配置，再启动 Pi。无需卸载，也不要同时开启两个接续器。
 
 ```sh
-pi install ~/pi-keep-going         # 确定使用后再安装，直接引用本地目录
-pi remove ~/pi-keep-going          # 以后如需移除；可用 pi config 恢复旧扩展
+pi remove npm:@starlight0798/pi-keep-going   # 卸载
 ```
 
 安装或移除后重新启动 Pi。无需 `npm install`、构建、另配密钥或单独选择判定模型。
@@ -59,6 +64,8 @@ pi remove ~/pi-keep-going          # 以后如需移除；可用 pi config 恢�
 - `pi-relay-menu`：复用 Pi 的模型注册与鉴权。若使用 `modelMap`，**先加载中转插件，再加载本扩展**，让本扩展观察到主请求改写后的模型名。不读取中转配置或保存凭据。
 - `pi-auto-goal`：检测到加载即让位，`/keep-going on` 也不能覆盖此保护。其他自动接续器请自行停用。
 
+克隆 GitHub 仓库后，在仓库根目录执行：
+
 ```sh
 npm ci --ignore-scripts
 npm run check          # 类型检查 + 单元测试
@@ -70,6 +77,6 @@ npm run test:tui -- --with-plugins  # 深色普通模式，加载六个插件
 
 联测从 `~/.pi/agent/npm/node_modules` 加载 `pi-rtk-optimizer` 0.9.0、`@juicesharp/rpiv-ask-user-question` 2.16.0、`pi-web-access` 0.49.0、`pi-open-tui` 0.5.1、`billion-context` 0.0.13441-pr.8386.9de5f90 和 `pi-relay-menu` 0.7.0；互斥测试另加 `pi-auto-goal` 0.7.0。
 
-[32 条中英文判定案例](tests/judge-cases.json)包含预期标签。`npm run check` 逐条验证发给判定器的内容，并模拟对应判定验证是否接续。标签和编号不会发送给模型。这不是模型准确率测试。
+[32 条中英文判定案例](https://github.com/Starlight0798/pi-keep-going/blob/v0.4.0/tests/judge-cases.json)包含预期标签。`npm run check` 逐条验证发给判定器的内容，并模拟对应判定验证是否接续。标签和编号不会发送给模型。这不是模型准确率测试。
 
 使用临时 HOME、独立工作目录、假凭据和本地 Responses 模拟服务，验证真实 Pi 的跨轮采纳建议、接续写文件、等待、中断主任务及判定、用户插话、次数上限、中转别名和旧插件让位。终端测试使用独立 tmux 验证中英文面板、应用和撤销设置、动态耗时、接续提示、用量及 38 列窄屏。测试不调用付费模型，不代表真实模型判定准确率，也不覆盖所有插件功能、真实后台委派或所有终端和主题。

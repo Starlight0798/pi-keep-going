@@ -1,23 +1,28 @@
-# pi-keep-going
+# Keep Going for Pi
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](https://github.com/Starlight0798/pi-keep-going/blob/main/README.zh-CN.md) · [MIT](https://github.com/Starlight0798/pi-keep-going/blob/main/LICENSE)
 
 Ask Pi to “implement it, add tests and run them.” If it stops at “implemented; I can add tests next”, Keep Going asks the current model whether a specific, authorized step can still be done now. It only resumes when the answer is clear. **No blind “continue” loop.**
 
 Targets Pi **1.12.0**, Node.js **22.19+**. One TypeScript file, no extra runtime dependencies. Works in TUI and RPC; leaves print and JSON batch runs alone.
 
-## Try it
+**Enabled by default.** Each eligible stop, including a normal answer, can cost one extra model call. Resumed work also uses your quota. Use `/keep-going off` to disable checks.
+
+![Pi resumes after preparation, writes result.txt and stops after one continuation. Styled excerpt from a local mock-model TUI test.](https://raw.githubusercontent.com/Starlight0798/pi-keep-going/v0.4.0/docs/preview.png)
+
+## Try or install
+
+Use the full scoped name. The unscoped `pi-keep-going` is a different package. If switching from the local checkout, remove the old path with `pi remove ~/pi-keep-going` first.
 
 ```sh
-cd ~/pi-keep-going
-pi -e ./index.ts                  # this invocation only
+pi -e npm:@starlight0798/pi-keep-going       # try once
+pi install npm:@starlight0798/pi-keep-going  # install across projects
 ```
 
 In Pi, type `/keep-going` to check the status. **If `pi-auto-goal` is loaded, Keep Going stays paused** even if the other extension's internal toggle is off. When ready to switch, run `pi config` in a terminal, deselect the old extension and restart Pi. Keep its package and configuration for rollback. Don't run two continuation controllers together.
 
 ```sh
-pi install ~/pi-keep-going         # optional; links the local package by path
-pi remove ~/pi-keep-going          # to remove; re-enable the old extension in pi config if desired
+pi remove npm:@starlight0798/pi-keep-going   # uninstall
 ```
 
 Restart Pi after installing or removing. No build, `npm install`, extra API key or judge model selection required.
@@ -59,6 +64,8 @@ The dashboard separates the current request's budget from session totals. Checks
 - `pi-relay-menu`: reuses Pi's model registry and authentication. With `modelMap`, **load relay-menu before Keep Going** so it sees the rewritten wire model name. Does not open relay configuration files or store credentials.
 - `pi-auto-goal`: detection takes priority over `/keep-going on`. Disable any other continuation controllers manually.
 
+From a clone of the GitHub repository:
+
 ```sh
 npm ci --ignore-scripts
 npm run check          # type check + unit tests
@@ -70,6 +77,6 @@ npm run test:tui -- --with-plugins  # dark theme, regular mode, six plugins
 
 The plugin suite loads `pi-rtk-optimizer` 0.9.0, `@juicesharp/rpiv-ask-user-question` 2.16.0, `pi-web-access` 0.49.0, `pi-open-tui` 0.5.1, `billion-context` 0.0.13441-pr.8386.9de5f90 and `pi-relay-menu` 0.7.0 from `~/.pi/agent/npm/node_modules`. The coexistence case also loads `pi-auto-goal` 0.7.0.
 
-The [32 bilingual judge cases](tests/judge-cases.json) include reference labels. `npm run check` verifies each outgoing snapshot and simulates its reference verdict to test routing. IDs and labels are not model inputs. This is not a model accuracy test.
+The [32 bilingual judge cases](https://github.com/Starlight0798/pi-keep-going/blob/v0.4.0/tests/judge-cases.json) include reference labels. `npm run check` verifies each outgoing snapshot and simulates its reference verdict to test routing. IDs and labels are not model inputs. This is not a model accuracy test.
 
 Tests use temporary homes and workspaces, fake credentials and a local Responses server with real Pi RPC. They exercise accepting a previous proposal, resuming into a file write, waiting, cancelling the main run or judge, steering, caps, relay aliases and yielding to the older extension. The isolated tmux tests exercise both languages, applying and discarding settings, timer updates, transcript notices, usage and a 38-column window. No paid model calls. Tests do not measure real-model accuracy, test every plugin feature, launch real delegates or cover every terminal and theme.
