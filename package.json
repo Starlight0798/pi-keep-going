@@ -1,0 +1,21 @@
+{
+  "name": "pi-keep-going",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Continue unfinished Pi requests at the pre-settlement boundary. English and 简体中文.",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": { "extensions": ["./index.ts"] },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "check": "tsc --noEmit && npm test",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:rpc": "python3 tests/rpc.py",
+    "test:plugins": "python3 tests/rpc.py --with-plugins"
+  }
+}
