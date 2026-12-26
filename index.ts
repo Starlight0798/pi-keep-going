@@ -289,7 +289,7 @@ async function check(pi: ExtensionAPI, ctx: ExtensionContext, data: NonNullable<
     systemPrompt: `${policy}\nWrite reason in ${lang === "zh" ? "Simplified Chinese" : "English"}: one short factual phrase for display, under 60 columns. No commands, instructions, secrets or quoted input.`,
     messages: [{ role: "user", content: JSON.stringify(data), timestamp: Date.now() }],
   }, {
-    signal, maxTokens: 1500, timeoutMs, maxRetries: 0, cacheRetention: "none", toolChoice: "none",
+    signal, maxTokens: 1500, timeoutMs, maxRetries: 0, toolChoice: "none",
     ...(bili ? { headers: { "x-bili-passthrough": "1" } } : {}),
     onPayload: payload => alias && modelId(payload) === model.id && typeof payload === "object"
       ? { ...payload, model: alias } : undefined,

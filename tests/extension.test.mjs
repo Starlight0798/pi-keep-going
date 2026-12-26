@@ -61,6 +61,8 @@ test("one native continuation; preserve drafts, usage and current model, never i
   assert.match(f.notices[0], /1\/5 · Tests remain/);
   assert.equal(f.calls[0].model, f.ctx.model);
   assert.equal(f.calls[0].options.toolChoice, "none");
+  assert.equal(f.calls[0].options.maxRetries, 0);
+  assert.equal(f.calls[0].options.cacheRetention, undefined);
   assert.equal(f.calls[0].options.headers, undefined);
   assert.equal(f.costs[0].kind, "keep-going");
   assert.equal(f.statuses.at(-1), undefined);
